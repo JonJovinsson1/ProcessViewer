@@ -1,0 +1,45 @@
+name: Release
+
+# Cut a release whenever a version tag is pushed, e.g.:
+#   git tag v1.0.0 && git push origin v1.0.0
+# Builds the .app + .dmg on a macOS runner and attaches the DMG to the release.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-dmg:
+    # arm64 (Apple Silicon) runner — the DMG is therefore arm64-only.
+    # ponytail: single-arch. For Intel coverage, add a macos-13 matrix leg and
+    # upload arch-suffixed DMGs.
+    runs-on: macos-14
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt pyinstaller Pillow
+
+      - name: Build DMG
+        run: PPV_HEADLESS=1 bash build.sh
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            "dist/Programmer Process Viewer.dmg" \
+            --title "${{ github.ref_name }}" \
+            --generate-notes

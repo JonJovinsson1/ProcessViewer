@@ -150,6 +150,12 @@ MOUNT_POINT="/Volumes/$DMG_VOLNAME"
 # Mark the volume as having a custom icon.
 SetFile -a C "$MOUNT_POINT" 2>/dev/null || true
 
+# The window styling below drives Finder via AppleScript, which needs a real GUI
+# session. On headless CI (PPV_HEADLESS=1) skip it: the DMG still builds and works,
+# it just opens with Finder's default layout instead of the custom background.
+if [ "${PPV_HEADLESS:-0}" = "1" ]; then
+    echo "    PPV_HEADLESS=1 — skipping Finder window styling (default layout)"
+else
 osascript <<APPLESCRIPT
 tell application "Finder"
     tell disk "$DMG_VOLNAME"
@@ -172,6 +178,7 @@ tell application "Finder"
     end tell
 end tell
 APPLESCRIPT
+fi
 
 sync
 hdiutil detach "$MOUNT_DEV" -quiet || hdiutil detach "$MOUNT_DEV" -force -quiet
