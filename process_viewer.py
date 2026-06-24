@@ -88,6 +88,7 @@ def friendly_name(name: str, cmdline: list[str]) -> str:
 
 CONFIG_DIR = Path.home() / ".config" / "programmer-process-viewer"
 IGNORE_FILE = CONFIG_DIR / "ignore.json"
+PREFS_FILE = CONFIG_DIR / "preferences.json"
 
 
 # ---------- helpers ----------
@@ -133,6 +134,27 @@ def save_ignore_list(names: frozenset[str]) -> None:
     try:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         IGNORE_FILE.write_text(json.dumps(sorted(names), indent=2))
+    except OSError:
+        pass
+
+
+def load_preferences() -> dict:
+    """Load the user-preferences dict (currently just the saved theme)."""
+    if not PREFS_FILE.exists():
+        return {}
+    try:
+        data = json.loads(PREFS_FILE.read_text())
+        if isinstance(data, dict):
+            return data
+    except (json.JSONDecodeError, OSError):
+        pass
+    return {}
+
+
+def save_preferences(prefs: dict) -> None:
+    try:
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        PREFS_FILE.write_text(json.dumps(prefs, indent=2))
     except OSError:
         pass
 
@@ -235,6 +257,7 @@ HELP_TEXT = """\
   [b]shift+I[/b]      Manage ignored list
   [b]s[/b]            Cycle sort column
   [b]r[/b]            Refresh now
+  [b]ctrl+p[/b]       Command palette (change theme — remembered)
   [b]?[/b]            Show this help
   [b]q[/b]            Quit
 
@@ -402,6 +425,7 @@ class ProcessViewer(App):
         self.extra_include = extra_include
         self.exclude = exclude
         self.ignored_names = ignored_names
+        self._saved_theme = load_preferences().get("theme")
         self.cpu_panel = MetricPanel("CPU")
         self.ram_panel = MetricPanel("RAM")
         self.gpu_panel = MetricPanel("GPU")
@@ -438,6 +462,11 @@ class ProcessViewer(App):
         yield Footer()
 
     def on_mount(self) -> None:
+        # Restore the last-used theme. Guard against an unregistered name
+        # (hand-edited prefs, or a theme dropped by a Textual upgrade) so a
+        # stale value falls back to the default instead of crashing.
+        if self._saved_theme and self._saved_theme in self.available_themes:
+            self.theme = self._saved_theme
         self.table.add_column("PID", key="pid", width=7)
         self.table.add_column("Name", key="name", width=24)
         self.table.add_column("CPU %", key="cpu", width=7)
@@ -636,6 +665,12 @@ class ProcessViewer(App):
         self.ignored_names = names
         save_ignore_list(names)
         self.refresh_data()
+
+    def watch_theme(self, theme: str) -> None:
+        """Persist the theme whenever it changes (e.g. via the command palette)."""
+        prefs = load_preferences()
+        prefs["theme"] = theme
+        save_preferences(prefs)
 
 
 # ---------- entry point ----------

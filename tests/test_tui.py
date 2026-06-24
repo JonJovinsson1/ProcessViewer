@@ -27,6 +27,16 @@ def isolated_ignore(monkeypatch, tmp_path):
 
 
 @pytest.fixture
+def isolated_prefs(monkeypatch, tmp_path):
+    """Point the preferences file at tmp_path so theme tests don't touch real config."""
+    cfg = tmp_path / "cfg"
+    prefs = cfg / "preferences.json"
+    monkeypatch.setattr(pv, "CONFIG_DIR", cfg)
+    monkeypatch.setattr(pv, "PREFS_FILE", prefs)
+    return prefs
+
+
+@pytest.fixture
 def sleeper():
     """Spawn a long-lived python subprocess that the app will pick up, and
     guarantee it's cleaned up even on test failure."""
@@ -252,6 +262,46 @@ async def test_terminate_selected_kills_sleeper(isolated_ignore, sleeper):
         assert sleeper.poll() is not None, "sleeper did not terminate"
 
         assert "Terminated" in app._action_text or "Killed" in app._action_text
+
+
+# ---------- theme persistence (issue #1) ----------
+
+async def test_theme_change_is_persisted(isolated_prefs):
+    """Changing the theme (as the command palette does) writes it to disk."""
+    app = ProcessViewer()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.theme = "nord"
+        await pilot.pause()
+        assert isolated_prefs.exists()
+        assert pv.load_preferences().get("theme") == "nord"
+
+
+async def test_saved_theme_is_restored_on_boot(isolated_prefs):
+    """A previously saved theme is applied on the next launch."""
+    pv.save_preferences({"theme": "dracula"})
+    app = ProcessViewer()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert app.theme == "dracula"
+
+
+async def test_invalid_saved_theme_falls_back_to_default(isolated_prefs):
+    """A bogus saved theme name must not crash the app on boot."""
+    pv.save_preferences({"theme": "no-such-theme"})
+    app = ProcessViewer()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert app.is_running
+        assert app.theme == "textual-dark"  # default, not the bogus value
+
+
+async def test_no_prefs_file_left_on_default_boot(isolated_prefs):
+    """Booting without ever changing the theme shouldn't create a prefs file."""
+    app = ProcessViewer()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert not isolated_prefs.exists()
 
 
 # ---------- status bar content ----------
