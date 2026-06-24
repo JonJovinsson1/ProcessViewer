@@ -169,6 +169,47 @@ def test_save_creates_parent_dir(tmp_ignore) -> None:
     assert tmp_ignore.exists()
 
 
+# ---------- preferences persistence ----------
+
+@pytest.fixture
+def tmp_prefs(monkeypatch, tmp_path):
+    cfg = tmp_path / "cfg"
+    prefs = cfg / "preferences.json"
+    monkeypatch.setattr(pv, "CONFIG_DIR", cfg)
+    monkeypatch.setattr(pv, "PREFS_FILE", prefs)
+    return prefs
+
+
+def test_load_missing_prefs(tmp_prefs) -> None:
+    assert pv.load_preferences() == {}
+
+
+def test_save_and_load_prefs_round_trip(tmp_prefs) -> None:
+    pv.save_preferences({"theme": "dracula"})
+    assert tmp_prefs.exists()
+    assert pv.load_preferences() == {"theme": "dracula"}
+
+
+def test_load_malformed_prefs(tmp_prefs) -> None:
+    tmp_prefs.parent.mkdir(parents=True, exist_ok=True)
+    tmp_prefs.write_text("not json {")
+    assert pv.load_preferences() == {}
+
+
+def test_load_wrong_shape_prefs(tmp_prefs) -> None:
+    # A JSON list (not a dict) must not blow up the caller's .get("theme").
+    tmp_prefs.parent.mkdir(parents=True, exist_ok=True)
+    tmp_prefs.write_text(json.dumps(["dracula"]))
+    assert pv.load_preferences() == {}
+
+
+def test_save_prefs_creates_parent_dir(tmp_prefs) -> None:
+    assert not tmp_prefs.parent.exists()
+    pv.save_preferences({"theme": "nord"})
+    assert tmp_prefs.parent.exists()
+    assert tmp_prefs.exists()
+
+
 # ---------- GPU helper (smoke test) ----------
 
 def test_gpu_returns_none_or_float() -> None:
